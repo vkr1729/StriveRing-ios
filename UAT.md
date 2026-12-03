@@ -51,4 +51,4 @@ Run these once per release on-device; each takes seconds.
 
 - All unit tests and all simulator UI journeys pass on the latest iOS 26 simulator runtime.
 - Zero crash, zero timer drift, zero lost sessions, zero visual truncation.
-- A fresh, sideloadable `StriveRing-unsigned-ipa` is generated and uploaded as a GitHub Actions artifact (built on every push to `main`, every PR touching app code, and on demand via workflow dispatch).
+- A fresh, sideloadable `dist/StriveRing-unsigned.ipa` is built locally on Linux by `scripts/build-ipa.sh` (xtool + Xcode 27 SDK), which also runs the core tests; the simulator journeys run in GitHub Actions on PRs and on demand.

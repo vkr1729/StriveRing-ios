@@ -1,17 +1,20 @@
-import SwiftData
 import SwiftUI
 
 struct FocusChamberView: View {
     @Bindable var sessionManager: SessionManager
-    let onFinish: () -> Void
+    /// Receives the finished (or trimmed) block to store.
+    let onConclude: (TimeSession) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \TimeSession.startTime, order: .reverse) private var sessions: [TimeSession]
+    @Environment(SessionStore.self) private var store
 
     @State private var plannedTargetHours: Double = 3.0
 
+    /// Only today's focus blocks: the body re-renders every second while the
+    /// timer runs, so it must not re-score the whole history each tick.
     private var loggedFocusHoursToday: Double {
-        AlignmentEngine.calculate(sessions: sessions, for: .now)
-            .pillarScore(for: .focusWork).durationSeconds / 3600.0
+        store.sessions(startingOnOrAfter: Calendar.current.startOfDay(for: .now))
+            .filter { $0.category == .focusWork }
+            .reduce(0) { $0 + $1.durationSeconds } / 3600.0
     }
 
     private var totalFocusHoursToday: Double {
@@ -150,7 +153,9 @@ struct FocusChamberView: View {
                     .accessibilityIdentifier("chamber-pause-resume")
 
                     Button {
-                        onFinish()
+                        if let completed = sessionManager.stopSession() {
+                            onConclude(completed)
+                        }
                         dismiss()
                     } label: {
                         Text("Finish Block")
@@ -166,6 +171,13 @@ struct FocusChamberView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 28)
             }
+        }
+        .runawaySessionAlert(sessionManager) { completed in
+            onConclude(completed)
+        }
+        // Trimmed, discarded or stopped elsewhere: nothing left to show here.
+        .onChange(of: sessionManager.isRunning) { _, isRunning in
+            if !isRunning { dismiss() }
         }
     }
 }

@@ -1,21 +1,28 @@
-import SwiftData
 import SwiftUI
 
 struct TodayView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \TimeSession.startTime, order: .reverse) private var sessions: [TimeSession]
+    @Environment(SessionStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var sessionManager = SessionManager.shared
     @State private var selectedLogCategory: PillarKind? = nil
     @State private var isShowingFocusChamber = false
     @State private var undoSession: TimeSession? = nil
+    /// Drives the "today" being scored. Refreshed on foreground, at midnight and
+    /// once a minute so a phone left on this screen overnight (or resumed from
+    /// the background) never keeps showing yesterday's ring.
+    @State private var now = Date.now
 
-    private var todayResult: DayResult {
-        AlignmentEngine.calculate(sessions: sessions, for: .now)
+    /// Today's score only needs the current Monday–Sunday week plus the
+    /// overnight sleep that ended today, not the whole history.
+    private var recentSessions: [TimeSession] {
+        let calendar = Calendar.current
+        let cutoff = calendar.date(byAdding: .day, value: -8, to: calendar.startOfDay(for: now)) ?? .distantPast
+        return store.sessions(startingOnOrAfter: cutoff)
     }
 
     private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: .now)
+        let hour = Calendar.current.component(.hour, from: now)
         switch hour {
         case 5..<12: return "Good morning, Kedar"
         case 12..<17: return "Good afternoon, Kedar"
@@ -25,6 +32,10 @@ struct TodayView: View {
     }
 
     var body: some View {
+        // Score once per render; this used to be a computed property that
+        // re-ran the whole engine for each of its ~9 uses below.
+        let todayResult = AlignmentEngine.calculate(sessions: recentSessions, for: now, now: now)
+
         ZStack(alignment: .bottom) {
             Color.srCanvas.ignoresSafeArea()
 
@@ -43,7 +54,7 @@ struct TodayView: View {
 
                         Spacer()
 
-                        Text(Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                        Text(now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.srMutedInk)
                             .padding(.horizontal, 10)
@@ -149,8 +160,7 @@ struct TodayView: View {
             // Undo Toast
             if let undoSession {
                 UndoToast(message: "Logged \(undoSession.category.title)") {
-                    modelContext.delete(undoSession)
-                    try? modelContext.save()
+                    store.delete(id: undoSession.id)
                     self.undoSession = nil
                 }
                 .padding(.horizontal, 18)
@@ -160,8 +170,7 @@ struct TodayView: View {
         }
         .sheet(item: $selectedLogCategory) { category in
             LogBlockSheet(initialCategory: category) { session in
-                modelContext.insert(session)
-                try? modelContext.save()
+                store.insert(session)
                 self.undoSession = session
                 Task {
                     try? await Task.sleep(for: .seconds(4))
@@ -172,32 +181,29 @@ struct TodayView: View {
             }
         }
         .fullScreenCover(isPresented: $isShowingFocusChamber) {
-            FocusChamberView(sessionManager: sessionManager) {
-                concludeActiveSession()
-                isShowingFocusChamber = false
+            FocusChamberView(sessionManager: sessionManager) { completed in
+                persistConcluded(completed)
             }
         }
-        .alert("Runaway Session Detected", isPresented: $sessionManager.isShowingRunawayPrompt) {
-            Button("Keep Actual (\(sessionManager.formattedElapsed))") {
-                sessionManager.isShowingRunawayPrompt = false
+        // The chamber presents its own copy while it is on screen.
+        .runawaySessionAlert(sessionManager, isEnabled: !isShowingFocusChamber) { completed in
+            persistConcluded(completed)
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: sessionManager.isRunning)
+        .sensoryFeedback(.success, trigger: undoSession?.id) { _, newValue in newValue != nil }
+        .task {
+            // Keeps the unlogged-gap reminder, greeting and day current while visible.
+            now = .now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                now = .now
             }
-            Button("Trim to 3.0 Hours") {
-                if let session = sessionManager.trimSession(to: 3.0 * 3600) {
-                    modelContext.insert(session)
-                    try? modelContext.save()
-                }
-            }
-            Button("Trim to 4.0 Hours") {
-                if let session = sessionManager.trimSession(to: 4.0 * 3600) {
-                    modelContext.insert(session)
-                    try? modelContext.save()
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                sessionManager.cancelSession()
-            }
-        } message: {
-            Text("This session has been running for over 4 continuous hours. Did you work the entire time, or would you like to trim it to a realistic focus block?")
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { now = .now }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            now = .now
         }
     }
 
@@ -279,8 +285,7 @@ struct TodayView: View {
     }
 
     private func persistConcluded(_ session: TimeSession) {
-        modelContext.insert(session)
-        try? modelContext.save()
+        store.insert(session)
         self.undoSession = session
         Task {
             try? await Task.sleep(for: .seconds(4))

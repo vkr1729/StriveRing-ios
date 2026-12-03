@@ -59,16 +59,17 @@ Daily Alignment Score = Focus Pts (max 40)
 1. **Input**: Time is logged either actively via the **Floating Stopwatch Dock** (Start / Pause / Finish) or retroactively via the **Quick Log Sheet** (+30m, +1h chips).
 2. **State Processing**: `SessionManager` tracks live timers using immutable `startTime: Date`. On app relaunch, elapsed time is computed as `Date.now.timeIntervalSince(startTime) + accumulatedSeconds`, preventing timer drift.
 3. **Scoring Engine**: `AlignmentEngine` evaluates logged sessions against the day's weekday/weekend profile, applies gates, consistency bonuses, and drift penalties.
-4. **Storage**: SwiftData persists `TimeSession` and `TimeCategory` locally on-device.
+4. **Storage**: `SessionStore` persists `TimeSession` values as a JSON file in Application Support (SwiftData was dropped in 2.1.0 so the app builds on Linux with xtool).
 5. **Output**: Renders the 4-track Clear Glass Segmented Rhythm Ring, large tabular score (`84`), and 24-hour timeline stream.
 
 ## File map
 
 | Path | What it contains | Why it exists / connects to |
 | :--- | :--- | :--- |
-| `project.yml` | XcodeGen specification | Generates `StriveRing.xcodeproj` targeting iOS 26+ |
-| `Sources/StriveRing/StriveRingApp.swift` | App entry point & TabView | Configures SwiftData `ModelContainer` and root tabs |
-| `Sources/StriveRing/Domain.swift` | SwiftData models & Scoring Engine | Defines `TimeSession`, `TimeCategory`, and `AlignmentEngine` |
+| `project.yml` | XcodeGen specification | Generates `StriveRing.xcodeproj` targeting iOS 27+ |
+| `Package.swift`, `xtool.yml`, `Support/` | SwiftPM / xtool build | Linux IPA build via `scripts/build-ipa.sh` |
+| `Sources/StriveRing/StriveRingApp.swift` | App entry point & TabView | Creates the `SessionStore` and root tabs |
+| `Sources/StriveRingCore/` | Core module (Linux-testable) | `TimeSession`, `SessionStore`, `SessionManager`, and `AlignmentEngine` |
 | `Sources/StriveRing/TodayView.swift` | Main dashboard & Rhythm Ring | Displays the 4-track Clear Glass ring, active dock, and cards |
 | `Sources/StriveRing/FocusChamberView.swift` | Deep work focus view | Distraction-free full-screen glass timer for active sprints |
 | `Sources/StriveRing/TimelineView.swift` | 24-hour chronological stream | Maps the day's hours and highlights unlogged drift |
@@ -76,7 +77,7 @@ Daily Alignment Score = Focus Pts (max 40)
 | `Sources/StriveRing/Components.swift` | Reusable Clear Glass UI tokens | Shared buttons, ring curves, undo toast, and color palette |
 | `Tests/StriveRingTests/StriveRingTests.swift` | Unit tests | Validates scoring math, 6h gate, 40m workout, drift buffer, timer math |
 | `Tests/StriveRingUITests/StriveRingUITests.swift` | Automated Simulator UAT | Tests full end-to-end user journeys on iPhone 17 (iOS 26.5) |
-| `.github/workflows/build-ios.yml` | GitHub Actions CI/CD | Runs unit & UAT tests, builds unsigned `.ipa` artifact |
+| `.github/workflows/build-ios.yml` | GitHub Actions | Runs unit & simulator UAT tests on Xcode 27 (PRs / manual) |
 
 ## Implementation
 
@@ -95,6 +96,6 @@ Daily Alignment Score = Focus Pts (max 40)
 ## Run and limitations
 
 * **Generate Xcode Project**: `xcodegen generate`
-* **Build Target**: iOS 26+, iPhone-only.
-* **Sideloading**: Push changes to GitHub, trigger the `Build StriveRing iOS` workflow via `gh workflow run build-ios.yml`, and download the unsigned `.ipa` artifact for SideStore/LiveContainer.
+* **Build Target**: iOS 27+, iPhone-only.
+* **Sideloading**: Run `scripts/build-ipa.sh --sign` on Linux (xtool + Xcode 27 SDK, signed with DNS Guard), or import `dist/StriveRing-unsigned.ipa` into SideStore/LiveContainer.
 * **Limitations**: Single-user, offline-only. No cross-device cloud synchronization.

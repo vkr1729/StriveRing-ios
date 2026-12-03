@@ -1,0 +1,12 @@
+version: 1
+bundleID: com.kedar.strivering
+product: StriveRing
+# Merged over xtool's generated Info.plist (keep in sync with project.yml).
+infoPath: Support/Info.plist
+# actool isn't available off macOS, so the asset catalog can't be compiled:
+# xtool copies the 1024px master, and the pre-sized home-screen icons below
+# (made from it, declared under CFBundleIcons) go into the .app root.
+iconPath: Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+resources:
+  - Support/AppIcons/AppIcon60x60@2x.png
+  - Support/AppIcons/AppIcon60x60@3x.png
