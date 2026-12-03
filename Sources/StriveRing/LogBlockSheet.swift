@@ -225,9 +225,7 @@ struct LogBlockSheet: View {
     }
 
     private func driftPenaltyPreview(for mins: Int) -> String {
-        if mins <= 30 { return "0 pts" }
-        if mins <= 60 { return "-5 pts" }
-        if mins <= 90 { return "-10 pts" }
-        return "-20 pts max"
+        let penalty = AlignmentEngine.driftPenaltyPoints(forDriftSeconds: TimeInterval(mins * 60))
+        return penalty >= 20 ? "-20 pts max" : (penalty == 0 ? "0 pts" : "-\(penalty) pts")
     }
 }

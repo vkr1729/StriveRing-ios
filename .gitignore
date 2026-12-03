@@ -12,3 +12,10 @@ Payload/
 node_modules/
 *.db
 .commandcode/
+# SwiftPM / xtool (scripts/build-ipa.sh)
+.build/
+.bsp/
+.swiftpm/
+xtool/
+# Signed IPAs embed the provisioning profile (team + device IDs); keep local.
+dist/*-signed.ipa

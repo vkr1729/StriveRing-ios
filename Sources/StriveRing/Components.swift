@@ -141,6 +141,8 @@ struct ClearGlassRhythmRing: View {
                     .font(.system(size: 46, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.srInk)
                     .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(result.totalScore)))
+                    .animation(.snappy, value: result.totalScore)
 
                 Text("ALIGNMENT")
                     .font(.system(size: 9, weight: .heavy))
@@ -245,6 +247,60 @@ struct ActiveTimerDock: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: Color.srBrand.opacity(0.25), radius: 12, x: 0, y: 6)
+    }
+}
+
+// MARK: - Runaway Session Alert
+
+/// Shared by Today and the Focus Chamber: an alert can't be presented by a view
+/// that is already presenting a full-screen cover, so each presents its own
+/// (Today disables its copy while the chamber is up). Living in a modifier also
+/// keeps the per-second elapsed label from re-rendering the host view.
+struct RunawaySessionAlert: ViewModifier {
+    @Bindable var sessionManager: SessionManager
+    var isEnabled: Bool = true
+    let onConclude: (TimeSession) -> Void
+
+    private var thresholdHours: Int {
+        let threshold = sessionManager.activeCategory.flatMap(SessionManager.runawayThreshold(for:)) ?? 4 * 3600
+        return Int(threshold / 3600)
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "Runaway Session Detected",
+            isPresented: Binding(
+                get: { isEnabled && sessionManager.isShowingRunawayPrompt },
+                set: { if !$0 { sessionManager.acknowledgeRunaway() } }
+            )
+        ) {
+            Button("Keep Running (\(sessionManager.formattedElapsed))", role: .cancel) {
+                sessionManager.acknowledgeRunaway()
+            }
+            Button("Trim to 3.0 Hours") { trim(to: 3) }
+            Button("Trim to 4.0 Hours") { trim(to: 4) }
+            Button("Discard Session", role: .destructive) {
+                sessionManager.cancelSession()
+            }
+        } message: {
+            Text("This session has been running for over \(thresholdHours) continuous hours. Keep the actual time, trim it to a realistic block, or discard it.")
+        }
+    }
+
+    private func trim(to hours: Double) {
+        if let session = sessionManager.trimSession(to: hours * 3600) {
+            onConclude(session)
+        }
+    }
+}
+
+extension View {
+    func runawaySessionAlert(
+        _ sessionManager: SessionManager,
+        isEnabled: Bool = true,
+        onConclude: @escaping (TimeSession) -> Void
+    ) -> some View {
+        modifier(RunawaySessionAlert(sessionManager: sessionManager, isEnabled: isEnabled, onConclude: onConclude))
     }
 }
 

@@ -1,60 +1,29 @@
-import SwiftData
 import SwiftUI
 
 struct TimelineView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \TimeSession.startTime, order: .reverse) private var sessions: [TimeSession]
+    @Environment(SessionStore.self) private var store
 
-    @State private var undoSession: DeletedSessionSnapshot?
+    /// The deleted session itself (a value), so Undo can put it back unchanged.
+    @State private var undoSession: TimeSession?
 
-    struct DeletedSessionSnapshot: Identifiable {
-        let id: UUID
-        let category: PillarKind
-        let startTime: Date
-        let endTime: Date?
-        let durationSeconds: TimeInterval
-        let note: String?
-
-        init(session: TimeSession) {
-            self.id = session.id
-            self.category = session.category
-            self.startTime = session.startTime
-            self.endTime = session.endTime
-            self.durationSeconds = session.durationSeconds
-            self.note = session.note
-        }
-
-        func restored() -> TimeSession {
-            TimeSession(
-                id: id,
-                category: category,
-                startTime: startTime,
-                endTime: endTime,
-                durationSeconds: durationSeconds,
-                note: note
-            )
-        }
-    }
-
-    private var groupedSessions: [(date: Date, sessions: [TimeSession])] {
+    /// Sessions bucketed by the day they count toward (sleep → wake day), newest first.
+    private static func groupByDay(_ sessions: [TimeSession]) -> [(date: Date, sessions: [TimeSession])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: sessions) { session in
-            let attributionDate = (session.category == .sleep)
-                ? (session.endTime ?? session.startTime.addingTimeInterval(session.durationSeconds))
-                : session.startTime
-            return calendar.startOfDay(for: attributionDate)
-        }
+        let grouped = Dictionary(grouping: sessions) { calendar.startOfDay(for: $0.attributionDate) }
         return grouped
             .map { (date: $0.key, sessions: $0.value.sorted { $0.startTime > $1.startTime }) }
             .sorted { $0.date > $1.date }
     }
 
     var body: some View {
+        let groupedSessions = Self.groupByDay(store.sessions)
+
         ZStack(alignment: .bottom) {
             Color.srCanvas.ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                // Lazy: history grows every day and only the visible days need scoring.
+                LazyVStack(alignment: .leading, spacing: 18) {
                     // Header
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Chronological Audit")
@@ -73,7 +42,6 @@ struct TimelineView: View {
                             DayTimelineSection(
                                 date: group.date,
                                 sessions: group.sessions,
-                                allSessions: sessions,
                                 onDelete: { session in
                                     deleteSession(session)
                                 }
@@ -83,12 +51,13 @@ struct TimelineView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 100)
+                // iOS 27: swipe actions on rows outside a List.
+                .swipeActionsContainer()
             }
 
             if let undoSession {
                 UndoToast(message: "Deleted \(undoSession.category.title)") {
-                    modelContext.insert(undoSession.restored())
-                    try? modelContext.save()
+                    store.insert(undoSession)
                     self.undoSession = nil
                 }
                 .padding(.horizontal, 18)
@@ -117,9 +86,8 @@ struct TimelineView: View {
     }
 
     private func deleteSession(_ session: TimeSession) {
-        undoSession = DeletedSessionSnapshot(session: session)
-        modelContext.delete(session)
-        try? modelContext.save()
+        undoSession = session
+        store.delete(id: session.id)
 
         Task {
             try? await Task.sleep(for: .seconds(4))
@@ -132,15 +100,15 @@ struct TimelineView: View {
 
 private struct DayTimelineSection: View {
     let date: Date
+    /// Exactly the sessions attributed to `date`, which is all the day score
+    /// needs (the weekly workout count isn't shown here). Scoring against the
+    /// full history made the timeline O(days × sessions).
     let sessions: [TimeSession]
-    let allSessions: [TimeSession]
     let onDelete: (TimeSession) -> Void
 
-    private var dayResult: DayResult {
-        AlignmentEngine.calculate(sessions: allSessions, for: date)
-    }
-
     var body: some View {
+        let dayResult = AlignmentEngine.calculate(sessions: sessions, for: date)
+
         VStack(alignment: .leading, spacing: 8) {
             // Day Section Header
             HStack {
@@ -229,6 +197,13 @@ private struct TimelineRow: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(session.category.isNegative ? Color.srDrift.opacity(0.3) : Color.clear, lineWidth: 1)
             )
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
         }
     }
 
