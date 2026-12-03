@@ -24,7 +24,9 @@ permissions:
 
 jobs:
   simulator-uat:
-    runs-on: macos-26
+    # The macos-26 image tops out at Xcode 26.x; Xcode 27 (iOS 27 SDK and
+    # simulators) ships on its own image label.
+    runs-on: xcode-27
     timeout-minutes: 25
 
     steps:
